@@ -1,6 +1,6 @@
 # Connect your Eight Sleep account
 
-This lets the scripts read your own sleep history, alarms and away mode through [Eight Sleep’s official MCP](https://public-api.8slp.net/connectors). You can skip this for the sample runs and the bedtime reminder.
+This lets the scripts read your own sleep history, alarms and away mode through [Eight Sleep’s official MCP](https://public-api.8slp.net/connectors).
 
 ## Sign in once
 

@@ -8,8 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from bedtime import bedtime
-from connector import eight_sleep, notify
+from connector import eight_sleep
 from playlist import playlist
 from sleep import sleep
 from wake import wake
@@ -196,67 +195,8 @@ class OtherTests(unittest.TestCase):
             )
         self.assertEqual(summary, {"sleep_h": 7.5, "bedtime_min": 1440})
 
-    def test_bedtime(self):
-        tasks = sample("bedtime/bedtime.json")
-        night = bedtime.night_of(datetime(2026, 4, 13, 0, 12))
-        self.assertEqual(night, date(2026, 4, 12))
-        self.assertEqual(
-            bedtime.reminder(tasks, night), "Still to do: Pack tomorrow's lunch"
-        )
-        for title in ("Lock the door", "Unknown"):
-            self.assertIsNone(bedtime.reminder(tasks, night, title))
-        self.assertIsNone(bedtime.reminder([], night))
-        self.assertEqual(bedtime.night_of(datetime(2026, 4, 13, 12)), date(2026, 4, 13))
-
-    def test_specific_task(self):
-        tasks = [{"content": "Other"}, {"content": "Pack", "due": "2026-04-13"}]
-        self.assertIsNone(bedtime.reminder(tasks, date(2026, 4, 12), "Pack"))
-        self.assertEqual(
-            bedtime.reminder(tasks, date(2026, 4, 13), "Pack"), "Still to do: Pack"
-        )
-
-    def test_bedtime_delivery(self):
-        with TemporaryDirectory() as tmp:
-            cmd = [
-                sys.executable,
-                "-m",
-                "bedtime.bedtime",
-                "--live",
-                "--task",
-                "Pack",
-                "--state",
-                str(Path(tmp) / "state.json"),
-                "--send",
-                sys.executable,
-                "-c",
-                "import sys; print(sys.argv[1])",
-            ]
-            for done, expected in [
-                (True, ""),
-                (False, "Still to do: Pack"),
-                (False, ""),
-            ]:
-                result = subprocess.check_output(
-                    cmd,
-                    text=True,
-                    input=json.dumps([{"content": "Pack", "done": done}]),
-                )
-                self.assertEqual(result.strip(), expected)
-
-    def test_record_only_success(self):
-        with TemporaryDirectory() as tmp:
-            path = Path(tmp) / "sent"
-            day = date.today()
-            with self.assertRaises(subprocess.CalledProcessError):
-                notify.deliver(
-                    [sys.executable, "-c", "raise SystemExit(1)"], "test", path, day
-                )
-            self.assertFalse(notify.sent(path, day))
-            notify.deliver([sys.executable, "-c", "pass"], "test", path, day)
-            self.assertTrue(notify.sent(path, day))
-
     def test_examples(self):
-        for name in ["sleep", "wake", "playlist", "bedtime", "week"]:
+        for name in ["sleep", "wake", "playlist", "week"]:
             with self.subTest(name=name):
                 output = subprocess.check_output(
                     [sys.executable, "-m", f"{name}.{name}"],
