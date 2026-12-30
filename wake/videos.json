@@ -1,0 +1,12 @@
+[
+  {
+    "id":"example-one","title":"Start small","minutes":12,
+    "speaker":"Example","channel":"Example","themes":["starting"],
+    "tone":"gentle","energy":2,"message":"Take the first step","best_for":"Short nights"
+  },
+  {
+    "id":"example-two","title":"Make time","minutes":18,
+    "speaker":"Example","channel":"Example","themes":["focus"],
+    "tone":"steady","energy":3,"message":"Protect time to focus","best_for":"Busy mornings"
+  }
+]

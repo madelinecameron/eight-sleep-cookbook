@@ -1,0 +1,8 @@
+{
+  "now": "2026-04-13T07:07:00",
+  "pod": {
+    "alarms": [{"enabled":true,"time":"07:00","repeat_days":["monday"]}],
+    "away": false,
+    "in_bed_before_alarm": true
+  }
+}
