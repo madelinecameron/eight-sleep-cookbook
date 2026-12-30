@@ -1,22 +1,19 @@
 # Eight Sleep Cookbook
 
-These are the Eight Sleep parts of my daily routines. The wake-up scripts talk to my custom Pod server. The reporting and meal scripts use derived sleep records or presence decisions. The bedtime reminder works with any task list.
+I use my alarm to start a video on the bedroom TV. What plays depends on how I’ve been sleeping. You can use those two routines together or take just the part you want.
 
-Run any example from the repository root with Python 3.10+. The default commands use fictional data and make no network calls.
+| If you want to… | Start here |
+| --- | --- |
+| Pick something gentler after a rough week | [Plan tomorrow’s playlist](playlist/) |
+| Get a second nudge seven minutes after your alarm | [Start the TV](wake/) |
+| See how much you slept and when you went to bed | [Review your week](week/) |
+| Keep sleep scores and heart measurements in your own journal | [Get your sleep log](sleep/) |
+| Catch an unfinished task before bed | [Send a reminder](bedtime/) |
 
-| When I run it | What I use it for | Try it |
-| --- | --- | --- |
-| 10 pm | [Choose tomorrow's videos](playlist/) using the past week of sleep and recent mornings | `python3 -m playlist.playlist` |
-| Every minute from 5 to 10 am | [Start the bedroom TV](wake/) after my alarm and stop intervening when I take over | `python3 -m wake.wake` |
-| Nightly and daily | [Refresh sleep records](sleep/) and extract daily metrics | `python3 -m sleep.sleep` |
-| Sunday at 6 pm | [Calculate average sleep and bedtime](week/) for my weekly review | `python3 -m week.week` |
-| At bedtime | [Send a reminder](bedtime/) if a chosen task is still open | `python3 -m bedtime.bedtime` |
-| Weekdays at 10:15 am | [Show a meal suggestion](meal/) only when I’m home | `python3 -m meal.meal` |
+## Try it without an account
 
-## Take a routine
+From the repository root, run `python3 -m week.week` with Python 3.10 or later. It uses two fictional nights. Every recipe has an offline example.
 
-Copy the recipe folder and [connector](connector/) together. The playlist also uses [wake](wake/) for the video catalog and playback history. Run the commands from their common parent. Each README describes the inputs you need to replace and the parts that stay in my private setup.
+For your own nights, [connect Eight Sleep](connector/) and add `--live`. The scripts only read your Pod. The bedtime reminder works on its own.
 
-**The MCP integrations use my own contracts.** The [official Eight Sleep connector](https://public-api.8slp.net/connectors) has different tools and authentication. Connecting it alone will not supply live occupancy, my sleep database or timed cooling.
-
-Run `python3 -m unittest` for the offline tests.
+If you copy a recipe, keep `connector/` next to it. The playlist also uses `wake/` for your video list and playback history.

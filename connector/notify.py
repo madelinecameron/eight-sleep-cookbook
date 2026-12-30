@@ -1,4 +1,4 @@
-"""Local boundary for the task and meal notification services."""
+"""Deliver a task reminder once per evening."""
 
 import json
 import subprocess

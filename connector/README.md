@@ -1,27 +1,25 @@
-# Shared connections
+# Connect your Eight Sleep account
 
-The bedtime reminder only uses the local notification helper. Other jobs read from several services. Copy this folder next to the routine you want. The examples use the Python standard library. The services themselves are separate.
+This lets the scripts read your own sleep history, alarms and away mode through [Eight Sleep’s official MCP](https://public-api.8slp.net/connectors). You can skip this for the sample runs and the bedtime reminder.
 
-## Live inputs
+## Sign in once
 
-Set only the environment variables required by your recipe. Use service URLs you control. The [MCP client](mcp.py) speaks Streamable HTTP and handles JSON or event streams. It expects an already accessible endpoint and has no OAuth client.
+Install Node.js 24 or later with npm. These commands install [MCPorter](https://github.com/openclaw/mcporter), save the connection on your computer and open your browser to sign in.
 
-| Variable | Calls and results |
-| --- | --- |
-| `EIGHT_SLEEP_MCP_URL` | `get_sleep_history` returns [nights](../sleep/history.json). `list_alarms` returns an `alarms` array like the one inside [pod](../wake/wake.json). Optional `set_temperature` takes a side, Fahrenheit target and duration in minutes. |
-| `DOCTOR_MCP_URL` | `sleep` takes an inclusive `since` date and returns [normalized nights](../sleep/daily.json) from the sleep records. |
-| `ROKU_MCP_URL` | `roku_play_youtube` takes `device`, `video_id` and `volume`. `roku_status` takes `device` and returns power, active app and media player state. See [tv_state](../wake/wake.py). |
-| `SIGNALS_URL` | Base URL for [presence reads](signals.py). The wake and meal routines use this service. |
-| `TZ` | Local IANA timezone, for example `Europe/Paris`. Use the timezone of your alarm and scheduler. |
+```sh
+npm install -g mcporter@0.20.1
+mcporter config add eight-official https://public-api.8slp.net/mcp --scope home --auth oauth --oauth-requested-scope "read_sleep read_device"
+mcporter auth eight-official
+```
 
-## Presence
+The requested permissions are read-only. If you already connected this account through MCPorter, set `EIGHT_SERVER` to the name you gave it.
 
-`GET /signals/in_bed` and `GET /signals/away_from_home` return `{"value": true}`, false or null in the same field. My service uses the Pod's recent heart-rate readings, side state and other local evidence to judge occupancy. Turning off away mode alone cannot confirm that I'm home.
+## Check your first result
 
-For the wake job, `GET /signals/in_bed/history` takes `start`, `end` and `step=2m`. Return an `intervals` array of objects with the same `value` field. Any true sample counts as occupied. An entirely false series counts as empty. Missing or inconclusive readings stay unknown.
+Run `python3 -m week.week --live` from the repository root. Compare the average with your Eight Sleep app. For the wake routine, you’ll also need an Eight Sleep membership to read alarms.
 
-If you have your own presence source, replace `value` and `ever` in [signals.py](signals.py). Preserve the unknown case.
+The scripts have been tested with sample responses. The exact fields returned after account sign-in still need confirmation. If a read fails, run `mcporter list eight-official --schema` to see the available tools. [eight_sleep.py](eight_sleep.py) handles dates, durations and alarm fields in one place. Keep personal results out of public issues.
 
-## Notifications
+## Optional home signals
 
-[notify.py](notify.py) passes the message as one final argument to a local command. Exit successfully to mark the reminder sent. This replaces my private phone and chat integrations. Previewing a message leaves state unchanged.
+You might want the TV to stay off if you never went to bed. A service you trust can read sources you allow, such as a bed sensor, and answer a single yes/no question. The [wake routine](../wake/) can use that answer without seeing the underlying sensor data. No particular service is required.

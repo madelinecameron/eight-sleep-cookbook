@@ -1,13 +1,13 @@
-# Weekly sleep and bedtime
+# How much sleep did you get this week?
 
-This is the sleep section of my Sunday evening review. It averages hours slept and local bedtime across the available nights. Bedtimes after midnight count toward the preceding evening, so 23:50 and 00:10 average to midnight.
+I check two numbers on Sunday evening. How long did I sleep on average, and what time did I usually go to bed?
 
 ## Try it
 
-Copy `week/` and [connector/](../connector/). From their common parent run `TZ=UTC python3 -m week.week`. The [sample](nights.json) produces `{"sleep_h": 7.5, "bedtime": "12:00am"}`.
+Run `TZ=UTC python3 -m week.week` from the repository root. The [sample](nights.json) has one bedtime at 11:50 pm and another at 12:10 am. The average is midnight, with 7½ hours of sleep.
 
-## Use your data
+## See your week
 
-Set `DOCTOR_MCP_URL` and `TZ`, then run `python3 -m week.week --live`. I run this on Sundays at 6 pm. It requests records since the date seven days ago and includes both boundary dates. Duration and bedtime are averaged independently when one is missing.
+[Connect Eight Sleep](../connector/) and run `python3 -m week.week --live`. Use your local timezone. The report includes the available nights from this time last week through today, including both dates. Missing nights don’t count as zero.
 
-The service reads the [nightly records](../sleep/). The script omits unrelated sections of my weekly review.
+For individual days, use the [sleep log](../sleep/).

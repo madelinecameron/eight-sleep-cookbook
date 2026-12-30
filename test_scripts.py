@@ -6,11 +6,10 @@ import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 from bedtime import bedtime
-from connector import mcp, notify, signals
-from meal import meal
+from connector import eight_sleep, notify
 from playlist import playlist
 from sleep import sleep
 from wake import wake
@@ -26,7 +25,6 @@ class WakeTests(unittest.TestCase):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.cfg = wake.Config(lambda _, default=None: default)
-        self.cfg.cool = False
         self.cfg.state_file = temp.name + "/state.json"
         self.cfg.pick_file = temp.name + "/plan.json"
         self.cfg.blocked_file = temp.name + "/blocked.json"
@@ -35,20 +33,49 @@ class WakeTests(unittest.TestCase):
         self.pod = sample("wake/wake.json")["pod"]
         self.st = wake.new_day({}, self.now.date())
 
-    @patch.object(signals, "value", return_value=False)
-    @patch.object(signals, "ever", return_value=True)
-    @patch.object(mcp, "Client")
-    def test_live_boundary(self, client, ever, value):
-        es, tv = Mock(), Mock()
-        client.side_effect = [es, tv, es, tv]
-        es.call.return_value = self.pod
-        tv.call.return_value = {"results": [{}]}
+    @patch.object(eight_sleep, "call")
+    def test_live_boundary(self, call):
+        alarm = {
+            "alarms": [
+                {
+                    "time": "07:00",
+                    "repeatDays": ["Monday"],
+                    "enabled": True,
+                    "nextRingSkipped": False,
+                }
+            ]
+        }
+        responses = [alarm, {"awayMode": False}]
+        call.side_effect = responses + responses + [{"results": [{}]}]
         self.assertEqual(wake.run_live(self.cfg, self.now, False), [("fire", "alarm")])
-        tv.call.assert_not_called()
+        self.assertEqual(call.call_count, 2)
         self.assertFalse(Path(self.cfg.state_file).exists())
         wake.run_live(self.cfg, self.now, True)
-        self.assertEqual(tv.call.call_args.args[0], "roku_play_youtube")
+        self.assertEqual(call.call_args.args[0], "roku_play_youtube")
         self.assertEqual(len(wake.load_state(self.cfg.state_file)["plays"]), 1)
+
+    @patch.object(eight_sleep, "call")
+    def test_rollover(self, call):
+        call.side_effect = [
+            {
+                "alarms": [
+                    {
+                        "nextRingAt": "2026-04-14T07:00:00",
+                        "enabled": True,
+                        "skipped": False,
+                    }
+                ]
+            },
+            {"away": False},
+        ]
+        self.st["alarm_at"] = "2026-04-13T07:00:00"
+        self.cfg.occupied = "unknown"
+        pod = wake.read_pod(self.cfg, self.st, self.now)
+        self.assertEqual(wake.plan(self.cfg, self.st, self.now, pod)[0][0], "wait")
+        pod["in_bed_before_alarm"] = True
+        self.assertEqual(
+            wake.plan(self.cfg, self.st, self.now, pod), [("fire", "alarm")]
+        )
 
     def test_first_alarm(self):
         self.assertEqual(
@@ -75,7 +102,7 @@ class WakeTests(unittest.TestCase):
 
     def test_dismissed_before_ring(self):
         alarm = self.pod["alarms"][0]
-        alarm["dismissed_until"] = "2026-04-13T07:00:00"
+        alarm["skipped"] = True
         self.assertEqual(
             wake.plan(self.cfg, self.st, self.now - timedelta(minutes=8), self.pod)[0][
                 0
@@ -84,21 +111,9 @@ class WakeTests(unittest.TestCase):
         )
         self.assertEqual(wake.plan(self.cfg, self.st, self.now, self.pod), [])
 
-    def test_lost_signal(self):
-        with patch.object(
-            signals,
-            "_get",
-            return_value={"intervals": [{"value": False}, {"value": None}]},
-        ) as get:
-            self.assertIsNone(wake.in_bed_before_alarm(self.cfg, self.pod, self.now))
-            self.assertIn("06:00", get.call_args.args[1]["start"])
-
-    def test_player_and_cooling(self):
-        es = Mock()
-        rk = Mock()
-        rk.call.return_value = {"results": [{}]}
-        self.cfg.cool = True
-        wake.act(self.cfg, self.st, self.now, [("fire", "alarm")], es, rk)
+    @patch.object(eight_sleep, "call", return_value={"results": [{}]})
+    def test_player(self, call):
+        wake.act(self.cfg, self.st, self.now, [("fire", "alarm")])
         tv = {
             "power_mode": "PowerOn",
             "active_app": {"active-app": {"app": {"id": "837"}}},
@@ -106,31 +121,18 @@ class WakeTests(unittest.TestCase):
         }
         later = self.now + timedelta(minutes=12)
         actions = wake.plan(self.cfg, self.st, later, tv=tv)
-        self.assertEqual(actions, [("chill", 12)])
-        wake.act(self.cfg, self.st, later, actions, es, rk)
-        es.call.assert_called_once_with(
-            "set_temperature",
-            {"temp_f": 55, "duration_min": 20, "side": "me"},
-            timeout=60,
-        )
-        self.assertEqual(wake.plan(self.cfg, self.st, later, tv=tv), [])
+        self.assertEqual(actions, [])
+        call.assert_called_once()
+
         tv["media_player"]["player"]["state"] = "idle"
         self.assertEqual(wake.plan(self.cfg, self.st, later, tv=tv), [("next", None)])
         tv["media_player"]["player"]["state"] = "pause"
         self.assertEqual(wake.plan(self.cfg, self.st, later, tv=tv)[0][0], "stop")
 
-    def test_no_cooling_without_opt_in(self):
-        es = Mock()
-        wake.act(self.cfg, self.st, self.now, [("chill", 12)], es, None)
-        es.call.assert_not_called()
-
-    def test_failed_launch_is_not_a_play(self):
-        rk = Mock()
-        rk.call.side_effect = mcp.ToolError("unavailable")
+    @patch.object(eight_sleep, "call", side_effect=eight_sleep.ToolError("unavailable"))
+    def test_failed_launch_is_not_a_play(self, call):
         for n in range(3):
-            errors = wake.act(
-                self.cfg, self.st, self.now, [("fire", "alarm")], None, rk
-            )
+            errors = wake.act(self.cfg, self.st, self.now, [("fire", "alarm")])
             self.assertEqual(bool(errors), n == 2)
         self.assertEqual(self.st["plays"], [])
         self.assertEqual(wake.plan(self.cfg, self.st, self.now, tv={}), [])
@@ -156,18 +158,35 @@ class WakeTests(unittest.TestCase):
 
 
 class OtherTests(unittest.TestCase):
-    def test_sleep(self):
-        raw = sample("sleep/history.json")["nights"][0]
-        row = sleep.to_row(raw)
-        self.assertEqual(row["raw"], raw)
-        self.assertEqual(row["time_in_bed_s"], 26400)
-        self.assertEqual(row["deep_s"], 4500)
+    @patch.dict(os.environ, {"EIGHT_SERVER": "eight-official"})
+    @patch.object(eight_sleep, "run")
+    def test_sleep(self, run):
+        schema = {"properties": {"startDate": {}, "endDate": {}}}
+        run.side_effect = [
+            {"tools": [{"name": "get_sleep_days", "inputSchema": schema}]},
+            sample("sleep/history.json"),
+        ]
+        nights = eight_sleep.nights(date(2026, 4, 12))
+        self.assertEqual(run.call_args.args[1], "eight-official.get_sleep_days")
         self.assertEqual(
-            list(sleep.daily(sample("sleep/daily.json")["nights"], date(2026, 4, 12)))[
-                0
-            ]["hrv"],
-            46,
+            json.loads(run.call_args.args[3]),
+            {"startDate": "2026-04-06", "endDate": "2026-04-12"},
         )
+        self.assertEqual(nights[0]["time_slept_s"], 25200)
+        self.assertEqual(list(sleep.daily(nights, date(2026, 4, 12)))[0]["hrv"], 46)
+
+    def test_unrecognized_responses(self):
+        with self.assertRaises(eight_sleep.ToolError):
+            eight_sleep.night({"date": "2026-04-12", "duration": 450})
+        with patch.object(
+            eight_sleep, "call", return_value={"alarms": [{"enabled": True}]}
+        ):
+            with self.assertRaises(eight_sleep.ToolError):
+                eight_sleep.alarm_rows()
+            with self.assertRaises(eight_sleep.ToolError):
+                eight_sleep.away_mode()
+        with self.assertRaises(eight_sleep.ToolError):
+            eight_sleep.call("set_temperature")
 
     def test_week(self):
         with patch.object(week, "TZ", timezone.utc):
@@ -224,14 +243,6 @@ class OtherTests(unittest.TestCase):
                 )
                 self.assertEqual(result.strip(), expected)
 
-    def test_meal(self):
-        meals = sample("meal/meals.json")
-        monday = date(2026, 4, 13)
-        self.assertIsNone(meal.card(monday, None, meals))
-        self.assertIsNone(meal.card(monday, True, meals))
-        self.assertIsNone(meal.card(monday - timedelta(days=1), False, meals))
-        self.assertIn("rice bowl", meal.card(monday, False, meals))
-
     def test_record_only_success(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "sent"
@@ -245,7 +256,7 @@ class OtherTests(unittest.TestCase):
             self.assertTrue(notify.sent(path, day))
 
     def test_examples(self):
-        for name in ["sleep", "wake", "playlist", "bedtime", "meal", "week"]:
+        for name in ["sleep", "wake", "playlist", "bedtime", "week"]:
             with self.subTest(name=name):
                 output = subprocess.check_output(
                     [sys.executable, "-m", f"{name}.{name}"],

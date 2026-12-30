@@ -6,8 +6,7 @@ import sys
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from connector import mcp
-from connector import signals as signals_client
+from connector import eight_sleep
 
 from . import videos as wake_videos
 
@@ -33,22 +32,16 @@ END_SLACK_S = 15
 
 class Config:
     def __init__(self, get=os.getenv):
-        self.cool = False
-        self.eight_url = get("EIGHT_SLEEP_MCP_URL")
-        self.roku_url = get("ROKU_MCP_URL")
+        self.roku_server = get("ROKU_SERVER", "roku")
+        self.occupied = None
         self.device = get("WAKE_DEVICE", "bedroom")
-        self.side = get("WAKE_SIDE", "me")
         self.volume = int(get("WAKE_VOLUME", "25"))
         self.floor = time.fromisoformat(get("WAKE_FLOOR", "05:30"))
         self.end = time.fromisoformat(get("WAKE_END", "10:00"))
         self.delay = timedelta(minutes=int(get("WAKE_DELAY_MIN", "7")))
         self.late = timedelta(minutes=int(get("WAKE_LATE_MIN", "30")))
-        self.chill_min = int(get("WAKE_CHILL_MIN", "12"))
         self.chain = timedelta(minutes=int(get("WAKE_CHAIN_MIN", "30")))
         self.opener_min = float(get("WAKE_OPENER_MIN", "3"))
-        self.empty_bed_s = int(get("WAKE_EMPTY_BED_S", "3600"))
-        self.cold_f = int(get("WAKE_COLD_F", "55"))
-        self.cold_min = int(get("WAKE_COLD_MIN", "20"))
         self.state_file = get("WAKE_STATE_FILE", STATE_FILE)
         self.pick_file = get("WAKE_PICK_FILE", PICK_FILE)
         self.blocked_file = get("WAKE_BLOCKED_FILE", wake_videos.BLOCKED_FILE)
@@ -69,32 +62,23 @@ def alarm_today(alarms, today):
     """(when, alarm) for the earliest enabled alarm that rings today, or None."""
     found = []
     for alarm in alarms:
-        if not alarm.get("enabled") or not alarm.get("time"):
+        if not alarm.get("enabled"):
             continue
+        nxt = parse_iso(alarm.get("next"))
         days = alarm.get("repeat_days") or []
-        if days:
-            if today.strftime("%A").lower() not in days:
-                continue
-        else:
-            nxt = parse_iso(alarm.get("next"))
-            if nxt is None or nxt.astimezone(TZ).date() != today:
-                continue
-        hour, minute = (int(x) for x in alarm["time"].split(":")[:2])
-        found.append((datetime.combine(today, time(hour, minute), TZ), alarm))
+        if nxt and nxt.astimezone(TZ).date() == today:
+            found.append((nxt.astimezone(TZ), alarm))
+            continue
+        if today.strftime("%A").lower() not in days or not alarm.get("time"):
+            continue
+        at = time.fromisoformat(alarm["time"])
+        found.append((datetime.combine(today, at, TZ), alarm))
     return min(found, key=lambda pair: pair[0]) if found else None
-
-
-def skipped_in_advance(alarm, alarm_at, now):
-    """Skipping the next alarm in the app sets dismissed_until to its time.
-    Seen before it rings, that is a skip; seen after, it rang and was stopped."""
-    until = parse_iso(alarm.get("dismissed_until"))
-    return until is not None and until >= alarm_at and now < alarm_at
 
 
 def play_counts(st):
     """How often each video has played, ever. Kept apart from the history,
-    which holds only HISTORY_DAYS; built from the history the first time.
-    Shown by `wake_videos.py list`."""
+    which holds only HISTORY_DAYS."""
     if "play_counts" not in st:
         counts = {}
         days = list(st.get("history") or [])
@@ -194,10 +178,6 @@ def follow_up(cfg, st, now, tv):
     if state not in ("ours", "idle"):
         return stop(st, now, state)
     actions = []
-    key = str(cfg.chill_min)
-    if elapsed >= timedelta(minutes=cfg.chill_min) and key not in st["checks"]:
-        st["checks"][key] = {"tv": state}
-        actions.append(("chill", cfg.chill_min))
     if state == "idle":
         actions.append(("next", None))
     return actions
@@ -210,11 +190,7 @@ def stop(st, now, why):
 
 
 def plan(cfg, st, now, pod=None, tv=None, paused=False):
-    """Decide this minute's actions and update st. Before the fire the alarm
-    and the signals service decide: ("fire", "alarm") at the alarm plus the
-    delay, ("skip", why), or ("wait", why) while the service does not know.
-    Before cfg.floor only a skip in the app counts. After the fire the TV
-    decides: ("next", None), ("chill", minutes) or ("stop", why)."""
+    """Use the alarm before playback and the TV state afterwards."""
     if st.get("fired_at"):
         return follow_up(cfg, st, now, tv)
 
@@ -231,7 +207,7 @@ def plan(cfg, st, now, pod=None, tv=None, paused=False):
         st["skipped"] = why
         return [("skip", why)]
 
-    if skipped_in_advance(alarm, alarm_at, now):
+    if alarm.get("skipped"):
         return skip("alarm skipped in the app")
     if now.time() < cfg.floor:
         return []
@@ -239,20 +215,20 @@ def plan(cfg, st, now, pod=None, tv=None, paused=False):
         return skip("away mode")
     if paused:
         return skip("paused")
-    unknown = pod["away"] is None or pod["in_bed_before_alarm"] is None
+    unknown = pod["away"] is None or pod.get("in_bed_before_alarm", True) is None
     if now >= fire_at + cfg.late:
         return skip(NO_ANSWER if unknown else "missed the alarm window")
     if now >= fire_at:
         if unknown:
             st["waiting"] = NO_ANSWER
             return [("wait", NO_ANSWER)]
-        if not pod["in_bed_before_alarm"]:
+        if pod.get("in_bed_before_alarm") is False:
             return skip("nobody in bed in the hour before the alarm")
         return [("fire", "alarm")]
     return []
 
 
-NO_ANSWER = "signals did not know"
+NO_ANSWER = "presence unknown"
 
 
 class WakeFailure(Exception):
@@ -261,19 +237,6 @@ class WakeFailure(Exception):
 
 def say(line):
     print(line, file=sys.stderr)
-
-
-def in_bed_before_alarm(cfg, pod, now):
-    """Whether somebody was in bed in the cfg.empty_bed_s before the alarm,
-    by the signals service's in_bed history, asked once the fire is due;
-    None before then or when it does not know."""
-    found = alarm_today(pod["alarms"], now.date())
-    if not found or now < found[0] + cfg.delay:
-        return None
-    alarm_at = found[0]
-    return signals_client.ever(
-        "in_bed", alarm_at - timedelta(seconds=cfg.empty_bed_s), alarm_at
-    )
 
 
 def recent_ids(st, today, days=RECENT_DAYS):
@@ -342,14 +305,29 @@ def fire_line(video, alarm_at, delay):
     return line
 
 
-def read_pod(es, side):
-    return {"alarms": es.call("list_alarms", {"side": side}).get("alarms") or []}
+def read_pod(cfg, st, now):
+    alarms = eight_sleep.alarm_rows()
+    away = eight_sleep.away_mode()
+    found = alarm_today(alarms, now.date())
+    saved = parse_iso(st.get("alarm_at"))
+    if saved and saved <= now and (not found or found[0] > saved):
+        alarms.append({"enabled": True, "next": saved.isoformat()})
+    elif not found:
+        st.pop("alarm_at", None)
+    pod = {"alarms": alarms, "away": away}
+    if cfg.occupied is not None:
+        pod["in_bed_before_alarm"] = {"yes": True, "no": False, "unknown": None}[
+            cfg.occupied
+        ]
+    return pod
 
 
-def read_tv(rk, cfg):
+def read_tv(cfg):
     try:
-        return rk.call("roku_status", {"device": cfg.device}, timeout=60)
-    except mcp.ToolError:
+        return eight_sleep.call(
+            "roku_status", {"device": cfg.device}, server=cfg.roku_server, timeout=60
+        )
+    except eight_sleep.ToolError:
         return None
 
 
@@ -369,12 +347,11 @@ def save_state(path, st):
     os.replace(tmp, path)
 
 
-def play(rk, cfg, st, now, video):
-    """Put the video on and remember it, with roku-mcp's account of what it
-    did, which is the only trace of a video that played to nobody."""
-    out = rk.call(
+def play(cfg, st, now, video):
+    out = eight_sleep.call(
         "roku_play_youtube",
         {"device": cfg.device, "video_id": video["id"], "volume": cfg.volume},
+        server=cfg.roku_server,
         timeout=150,
     )
     results = (out or {}).get("results") or [{}]
@@ -392,25 +369,11 @@ def play(rk, cfg, st, now, video):
     counts[video["id"]] = counts.get(video["id"], 0) + 1
 
 
-def chill(es, cfg):
-    """Cold bed for a while. The tool exists only when the server allows
-    writes."""
-    try:
-        es.call(
-            "set_temperature",
-            {"temp_f": cfg.cold_f, "duration_min": cfg.cold_min, "side": cfg.side},
-            timeout=60,
-        )
-    except mcp.ToolError as e:
-        return str(e)
-    return None
-
-
 def minutes_in(st, now):
     return round((now - parse_iso(st["fired_at"])).total_seconds() / 60)
 
 
-def act(cfg, st, now, actions, es, rk, dry_run=False):
+def act(cfg, st, now, actions, dry_run=False):
     """Carries out the actions and returns the lines that fail the run."""
     failed = []
 
@@ -432,8 +395,8 @@ def act(cfg, st, now, actions, es, rk, dry_run=False):
                 return failed
             if not dry_run:
                 try:
-                    play(rk, cfg, st, now, video)
-                except mcp.ToolError as e:
+                    play(cfg, st, now, video)
+                except eight_sleep.ToolError as e:
                     st["fire_attempts"] = st.get("fire_attempts", 0) + 1
                     if st["fire_attempts"] < MAX_FIRE_ATTEMPTS:
                         return failed
@@ -448,27 +411,14 @@ def act(cfg, st, now, actions, es, rk, dry_run=False):
                 return failed
             if not dry_run:
                 try:
-                    play(rk, cfg, st, now, video)
-                except mcp.ToolError as e:
+                    play(cfg, st, now, video)
+                except eight_sleep.ToolError as e:
                     fail(f"The TV did not take the next video: {e}")
                     return failed
             line = f"Next up: **{video['title']}**."
             if video.get("reason"):
                 line += f" {video['reason']}"
             say(line)
-        elif action == "chill":
-            if not cfg.cool:
-                say("Cooling disabled")
-                continue
-            refused = None if dry_run else chill(es, cfg)
-            line = f"Nothing has changed on the TV {detail} min in"
-            if refused is None:
-                line += (
-                    f", so the bed is going to {cfg.cold_f}°F for {cfg.cold_min} min."
-                )
-            else:
-                line += f", and the bed did not take the chill: {refused}"
-            (say if refused is None else fail)(line)
         elif action == "stop":
             say(f"Up: {detail} {minutes_in(st, now)} min after the wake video.")
     return failed
@@ -484,33 +434,25 @@ def run_live(cfg, now, apply):
         or (not fired_at and now.time() >= cfg.end)
     ):
         return []
-    es = mcp.Client(cfg.eight_url)
-    rk = mcp.Client(cfg.roku_url)
-    try:
-        pod = tv = None
-        if fired_at:
-            tv = read_tv(rk, cfg)
-        else:
-            pod = read_pod(es, cfg.side)
-            pod["away"] = signals_client.value("away_from_home")
-            pod["in_bed_before_alarm"] = in_bed_before_alarm(cfg, pod, now)
-        actions = plan(
-            cfg,
-            st,
-            now,
-            pod,
-            tv,
-            bool(wake_videos.paused_until(cfg.pause_file, now.date())),
-        )
-        if apply:
-            failed = act(cfg, st, now, actions, es, rk)
-            save_state(cfg.state_file, st)
-            if failed:
-                raise WakeFailure("; ".join(failed))
-        return actions
-    finally:
-        es.close()
-        rk.close()
+    pod = tv = None
+    if fired_at:
+        tv = read_tv(cfg)
+    else:
+        pod = read_pod(cfg, st, now)
+    actions = plan(
+        cfg,
+        st,
+        now,
+        pod,
+        tv,
+        bool(wake_videos.paused_until(cfg.pause_file, now.date())),
+    )
+    if apply:
+        failed = act(cfg, st, now, actions)
+        save_state(cfg.state_file, st)
+        if failed:
+            raise WakeFailure("; ".join(failed))
+    return actions
 
 
 if __name__ == "__main__":
@@ -520,23 +462,22 @@ if __name__ == "__main__":
         "--apply", action="store_true", help="Control the TV and save state"
     )
     parser.add_argument(
-        "--cool", action="store_true", help="Also allow timed Pod cooling"
+        "--occupied",
+        choices=["yes", "no", "unknown"],
+        help="Optional occupancy in the hour before the alarm",
     )
     args = parser.parse_args()
     cfg = Config()
-    cfg.cool = args.cool
-    if args.cool and not args.apply or args.apply and not args.live:
-        parser.error("--cool requires --apply and --apply requires --live")
+    cfg.occupied = args.occupied
+    if args.apply and not args.live:
+        parser.error("--apply requires --live")
     if args.live:
-        if (
-            not cfg.roku_url
-            or not os.getenv("SIGNALS_URL")
-            or not os.getenv("EIGHT_SLEEP_MCP_URL")
-        ):
-            parser.error("Set ROKU_MCP_URL, SIGNALS_URL and EIGHT_SLEEP_MCP_URL")
         if args.apply and not os.getenv("WAKE_VIDEOS"):
             parser.error("Set WAKE_VIDEOS to your own catalog")
-        print(json.dumps(run_live(cfg, datetime.now(TZ), args.apply)))
+        try:
+            print(json.dumps(run_live(cfg, datetime.now(TZ), args.apply)))
+        except eight_sleep.ToolError as error:
+            parser.error(str(error))
     else:
         with open(os.path.join(os.path.dirname(__file__), "wake.json")) as source:
             sample = json.load(source)
