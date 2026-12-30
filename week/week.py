@@ -1,62 +1,68 @@
-#!/usr/bin/env python3
-"""Compare two seven-day windows ending on the last wake date or --end."""
-
 import argparse
 import json
-import statistics
-import sys
-from datetime import date, timedelta
+import os
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from connector import mcp
+
+TZ = ZoneInfo(os.environ["TZ"]) if os.environ.get("TZ") else None
 
 
-def report(nights, end, target):
-    by_day = {}
-    for row in nights:
-        day = date.fromisoformat(row["date"])
-        minutes = row.get("minutes")
-        if minutes is None:
+def week_bounds(now):
+    """[start, end) of the week ending now: the last seven days up to now."""
+    end = now
+    start = datetime.combine(now.date() - timedelta(days=7), now.timetz())
+    return start, end
+
+
+def clock(minutes):
+    """Minutes after midnight as 11:40pm; past midnight wraps."""
+    minutes = round(minutes) % (24 * 60)
+    h, m = divmod(minutes, 60)
+    return f"{h % 12 or 12}:{m:02d}{'am' if h < 12 else 'pm'}"
+
+
+def summarize_sleep(nights, start, end):
+    hours, bedtimes = [], []
+    for n in nights:
+        if not (
+            start.date().isoformat() <= (n.get("night") or "") <= end.date().isoformat()
+        ):
             continue
-        if day in by_day or not 0 < minutes <= 1440:
-            raise ValueError(f"Duplicate or invalid night on {day}")
-        by_day[day] = row
-    lines = []
-    medians = []
-    for last in (end - timedelta(days=7), end):
-        first = last - timedelta(days=6)
-        rows = [row for d, row in by_day.items() if first <= d <= last]
-        values = [r["minutes"] for r in rows]
-        median = statistics.median(values) if values else None
-        medians.append(median)
-        lines.append(f"{first} through {last}  |  {len(rows)}/7 nights")
-        if values:
-            gap = sum(max(0, target - m) for m in values)
-            lines.append(f"  Median {median:g} min, total below target {gap:g} min")
-        for below, label in [(True, "Below target"), (False, "At or above")]:
-            tasks = [
-                r["tasks"]
-                for r in rows
-                if r.get("tasks") is not None and (r["minutes"] < target) == below
-            ]
-            if tasks:
-                lines.append(
-                    f"  {label}  |  {statistics.mean(tasks):.1f} tasks/day ({len(tasks)} days)"
-                )
-    if None not in medians:
-        lines.append(f"Median change {medians[1] - medians[0]:+g} min")
-    return "\n".join(lines)
+        if n.get("time_slept_s"):
+            hours.append(n["time_slept_s"] / 3600)
+        began = n.get("bedtime")
+        if began:
+            local = datetime.fromisoformat(began).astimezone(TZ)
+            minutes = local.hour * 60 + local.minute
+            bedtimes.append(minutes + 24 * 60 if minutes < 12 * 60 else minutes)
+    return {
+        "sleep_h": round(sum(hours) / len(hours), 1) if hours else None,
+        "bedtime_min": round(sum(bedtimes) / len(bedtimes)) if bedtimes else None,
+    }
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--end", type=date.fromisoformat)
-    parser.add_argument("--target", type=int, default=420, help="minutes per night")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--live", action="store_true")
     args = parser.parse_args()
-    data = json.load(sys.stdin)
-    if not data:
-        parser.error("no nights supplied")
+    now = datetime.now(TZ) if args.live else datetime(2026, 4, 12, 18)
+    start, end = week_bounds(now)
+    if args.live:
+        data = mcp.read(
+            os.environ["DOCTOR_MCP_URL"], "sleep", {"since": start.date().isoformat()}
+        )
+    else:
+        with open(os.path.join(os.path.dirname(__file__), "nights.json")) as source:
+            data = json.load(source)
+    report = summarize_sleep(data["nights"], start, end)
+    bedtime = report["bedtime_min"]
     print(
-        report(
-            data,
-            args.end or max(date.fromisoformat(n["date"]) for n in data),
-            args.target,
+        json.dumps(
+            {
+                "sleep_h": report["sleep_h"],
+                "bedtime": clock(bedtime) if bedtime is not None else None,
+            }
         )
     )

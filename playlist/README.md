@@ -1,26 +1,19 @@
-# Build a morning playlist
+# Pick tomorrow's wake-up videos
 
-[playlist.py](playlist.py) writes an M3U playlist that fits your time budget. It prefers quiet tracks if the median of the latest two nights falls below the seven-day median or if fewer than three nights are available. Otherwise it prefers upbeat tracks.
+At 10 pm I use the past week of sleep, recent playback and the next day's context to choose an ordered sequence of videos. The picker writes a dated JSON file that the [wake routine](../wake/) reads the next morning.
 
-## What you need
+## Try the input locally
 
-Python 3.10+, a [library](library.json) and [sleep totals](nights.json) by wake date. To play the result, use an M3U player such as mpv. The sample paths are fictional.
+From the checkout root, run `python3 -m playlist.playlist`. It prints the model input using [fictional nights](nights.json) and [fictional videos](../wake/videos.json). No model is called.
 
-## Try it here
+The picker sorts nights by date and converts sleep duration to hours. With at least four scores it compares the means of the earlier and later halves. A five-point shift counts as improving or worse. The example returns `worse`.
 
-```sh
-./playlist.py library.json --day 2026-04-13 --minutes 20 < nights.json
-```
+## Use your own setup
 
-The output starts with `#EXTM3U` and lists `light.mp4` and `stretch.mp4`. Together they use 14 minutes. Omit `--day` for today. The default budget is 30 minutes.
+Copy `playlist/`, `wake/` and [connector/](../connector/). Set `EIGHT_SLEEP_MCP_URL`, `WAKE_VIDEOS` and the same timezone and state paths as the wake job. Run `python3 -m playlist.playlist --live` to inspect the brief. It includes recent videos, interruptions and the unblocked catalog.
 
-## Use your media
+My private mood, task and calendar clients are omitted. Supply their results with `--context PATH`. The optional JSON keys are `happiness`, `tasks`, `calendar_yesterday`, `calendar_today` and `calendar_tomorrow`. Missing sources are left out.
 
-Copy `library.json` to your home directory. Give each item an absolute path, duration in minutes and a tone of `quiet` or `upbeat`. Set `played` to the last play date to exclude a track for seven days. The script leaves your library unchanged.
+To request a pick, set `LITELLM_URL` to your gateway base URL, configure `LITELLM_API_KEY` and `LITELLM_MODEL`, then run `python3 -m playlist.playlist --live --pick`. This sends the brief, including sleep and any supplied personal context, to that model and can incur charges.
 
-After [connector setup](../connector/), run this before your [wake command](../wake/). A failed refresh leaves the previous playlist in place.
-
-```sh
-../connector/eight nights | ./playlist.py "$HOME/library.json" --minutes 25 > "$HOME/morning.m3u.tmp" &&
-  mv "$HOME/morning.m3u.tmp" "$HOME/morning.m3u"
-```
+The model chooses from your catalog. Unknown, blocked and duplicate IDs are discarded. The result goes to `~/.local/state/sleep-cookbook/wake-pick.json`. A paused morning suppresses the pick.

@@ -1,7 +1,3 @@
 __pycache__/
 .ruff_cache/
-config/mcporter.json
-*-get_*.json
-*-list_alarms.json
-*.ics
-*.m3u
+.env

@@ -1,39 +1,27 @@
-# Read from the official MCP
+# Shared connections
 
-Run these commands from the connector folder. [eight](eight) is the optional Bash adapter for [Eight Sleep](https://public-api.8slp.net/connectors). It uses jq and [MCPorter](https://github.com/openclaw/mcporter) for OAuth and tool calls. The [backup script](../backup/) calls MCPorter directly and can skip jq.
+My jobs read from several services. Copy this folder next to the routine you want. The examples use the Python standard library. The services themselves are separate.
 
-## Connect once
+## Live inputs
 
-With Node 24+, npm and jq installed, run the following on your own computer. Sign in through the browser.
+Set only the environment variables required by your recipe. Use service URLs you control. The [MCP client](mcp.py) speaks Streamable HTTP and handles JSON or event streams. It expects an already accessible endpoint and has no OAuth client.
 
-```sh
-npm install -g mcporter@0.20.1
-mcporter config add eight-official https://public-api.8slp.net/mcp --scope home --auth oauth --oauth-requested-scope "read_sleep read_device"
-mcporter auth eight-official
-mcporter list eight-official --schema
-```
+| Variable | Calls and results |
+| --- | --- |
+| `EIGHT_SLEEP_MCP_URL` | `get_sleep_history` returns [nights](../sleep/history.json). `list_alarms` returns an `alarms` array like the one inside [pod](../wake/wake.json). Optional `set_temperature` takes a side, Fahrenheit target and duration in minutes. |
+| `DOCTOR_MCP_URL` | `sleep` takes an inclusive `since` date and returns [normalized nights](../sleep/daily.json) from the sleep records. |
+| `ROKU_MCP_URL` | `roku_play_youtube` takes `device`, `video_id` and `volume`. `roku_status` takes `device` and returns power, active app and media player state. See [tv_state](../wake/wake.py). |
+| `SIGNALS_URL` | Base URL for [presence reads](signals.py). The wake, bedtime and meal routines use this service. |
+| `TZ` | Local IANA timezone, for example `Europe/Paris`. Use the timezone of your alarm and scheduler. |
 
-If you already have a connection in MCPorter, set `EIGHT_SERVER` to its name instead. The scripts only read. Alarm access requires an Eight Sleep membership.
+## Presence
 
-## Wire up a pipeline
+`GET /signals/in_bed` and `GET /signals/away_from_home` return `{"value": true}`, false or null in the same field. My service uses the Pod's recent heart-rate readings, side state and other local evidence to judge occupancy. Turning off away mode alone cannot confirm that I'm home.
 
-Inspect one response locally before scheduling. The adapter was exercised with a local MCP fixture. The official tool names are documented, but the account-specific response shapes have not been verified. Each [recipe](../) includes its expected input format. Adjust the jq selectors in [eight](eight) if your response differs.
+For the wake job, `GET /signals/in_bed/history` takes `start`, `end` and `step=2m`. Return an `intervals` array of objects with the same `value` field. Any true sample counts as occupied. An entirely false series counts as empty. Missing or inconclusive readings stay unknown.
 
-```sh
-mcporter call eight-official.get_device_status --output json
-./eight pod | ../pod/pod.py
-./eight nights | ../week/week.py
-./eight alarms | ../alarm/alarm.py 2027-04-12T09:00-04:00 --lead 80
-```
+If you have your own presence source, replace `value` and `ever` in [signals.py](signals.py). Preserve the unknown case.
 
-| Command | Source | Fields consumed |
-| --- | --- | --- |
-| `./eight nights` | `get_sleep_days` | Wake date and minutes asleep from each day. Pass a JSON argument object as the next shell argument if needed. |
-| `./eight alarms` | `list_alarms` | Next ring with timezone offset, enabled and skipped flags |
-| `./eight wake` | Alarms and `get_device_status` | Alarm array and away mode |
-| `./eight pod` | Device status and `get_temperature_settings` | Away, online, side power and integer level from −10 to +10 |
-| `./eight bedtime` | Device status plus stdin | Adds away mode to your local task and sensor data |
+## Notifications
 
-For example, if your daily rows contain `seconds_asleep`, change the nights projection to `{date, minutes: (.seconds_asleep / 60)}`. Check units against the app. The official tools do not supply live occupancy.
-
-If login expires, run `mcporter auth eight-official` interactively again. Scheduled reads use cached authorization and cannot open a browser.
+[notify.py](notify.py) passes the message as one final argument to a local command. Exit successfully to mark the reminder sent. This replaces my private phone and chat integrations. Previewing a message leaves state unchanged.
