@@ -7,19 +7,19 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-import alarm
-import backup
-import bedtime
-import playlist
-import pod
-import wake
-import week
+from alarm import alarm
+from backup import backup
+from bedtime import bedtime
+from playlist import playlist
+from pod import pod
+from wake import wake
+from week import week
 
 ROOT = Path(__file__).parent
 
 
-def example(name):
-    return json.loads((ROOT / "examples" / f"{name}.json").read_text())
+def example(folder, name=None):
+    return json.loads((ROOT / folder / f"{name or folder}.json").read_text())
 
 
 class Scripts(unittest.TestCase):
@@ -76,7 +76,7 @@ class Scripts(unittest.TestCase):
         self.assertEqual(self.tick(8), "already attempted")
 
     def test_calendar(self):
-        events = example("alarms")
+        events = example("alarm", "alarms")
         meeting = alarm.instant("2026-04-13T09:00-04:00")
         self.assertIn(
             "DTSTART:20260413T114000Z\r\n", alarm.reminder(meeting, 80, events)
@@ -89,13 +89,16 @@ class Scripts(unittest.TestCase):
     def test_playlist(self):
         items = list(
             playlist.select(
-                example("nights"), example("library"), 20, date(2026, 4, 13)
+                example("playlist", "nights"),
+                example("playlist", "library"),
+                20,
+                date(2026, 4, 13),
             )
         )
         self.assertEqual(items, ["morning/light.mp4", "morning/stretch.mp4"])
 
     def test_week(self):
-        rows = example("nights")
+        rows = example("week", "nights")
         report = week.report(rows, date(2026, 4, 12), 420)
         self.assertIn("Median change -25 min", report)
         self.assertIn("3.2 tasks/day (5 days)", report)
@@ -118,7 +121,7 @@ class Scripts(unittest.TestCase):
             result = subprocess.check_output(
                 [
                     sys.executable,
-                    str(ROOT / "bedtime.py"),
+                    str(ROOT / "bedtime" / "bedtime.py"),
                     "--now",
                     stamp,
                     "--state",
@@ -131,7 +134,7 @@ class Scripts(unittest.TestCase):
                 result.strip(), "Charge your headphones" if "23:59" in stamp else ""
             )
 
-    @patch("backup.subprocess.check_output", return_value=b'{"days":[]}')
+    @patch.object(backup.subprocess, "check_output", return_value=b'{"days":[]}')
     def test_backup(self, call):
         args = (
             self.folder,
@@ -146,7 +149,7 @@ class Scripts(unittest.TestCase):
         self.assertIn('{"date":"2025-12-31"}', call.call_args.args[0])
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
-    @patch("backup.subprocess.check_output", return_value=b'{"isError":true}')
+    @patch.object(backup.subprocess, "check_output", return_value=b'{"isError":true}')
     def test_backup_error(self, call):
         with self.assertRaises(ValueError):
             backup.archive(self.folder, "demo", "get_sleep_days", "{}", date.today())
