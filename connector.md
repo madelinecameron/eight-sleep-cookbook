@@ -1,52 +1,55 @@
-# Connect Eight Sleep
+# Read from the official MCP
 
-Start at [Eight Sleep for AI agents](https://public-api.8slp.net/connectors). Use its link for your hosted client, or choose one local setup below. The remote endpoint uses Streamable HTTP with OAuth. A local client needs a browser for consent.
+The scripts take JSON on stdin. [eight](eight) is the optional Bash adapter for [Eight Sleep](https://public-api.8slp.net/connectors). It uses jq and [MCPorter](https://github.com/openclaw/mcporter) for OAuth and tool calls. The backup script only needs MCPorter.
 
-## Local clients
+## Connect once
 
-Choose a name that is free in your client. These commands use `eight-official` to avoid replacing an existing integration. If setup already completed sign-in, skip the login command.
-
-### Codex
+With Node 24+, npm and jq installed, run the following on your own computer. Sign in through the browser.
 
 ```sh
-codex mcp add eight-official --url https://public-api.8slp.net/mcp
-codex mcp login eight-official
+npm install -g mcporter@0.20.1
+mcporter config add eight-official https://public-api.8slp.net/mcp --scope home --auth oauth --oauth-requested-scope "read_sleep read_device"
+mcporter auth eight-official
+mcporter list eight-official --schema
 ```
 
-### Claude Code
+If you already have a connection in MCPorter, set `EIGHT_SERVER` to its name instead. The scripts only read. Alarm access requires an Eight Sleep membership.
+
+## Save a daily snapshot
 
 ```sh
-claude mcp add --transport http eight-official https://public-api.8slp.net/mcp
-claude mcp login eight-official
+./backup.py "$HOME/.local/share/sleep" --tool get_device_status
 ```
 
-### Hermes
+Run daily to keep one response per tool per local date. Files are created with owner-only permissions. The default tool is `get_sleep_days`. If your tool requires date arguments, pass its JSON object via `--args`. Put `@today` or `@yesterday` in date values for automatic local date substitution. Keep the destination outside source control.
+
+## Wire up a pipeline
+
+Inspect one response locally before scheduling. The adapter was exercised with a local MCP fixture. The official tool names are documented, but the account-specific response shapes have not been verified. The [examples](examples) show the scripts' input format. Adjust the jq selectors in [eight](eight) if your response differs.
 
 ```sh
-hermes mcp add eight-official https://public-api.8slp.net/mcp --auth oauth
-hermes mcp login eight-official
+mcporter call eight-official.get_device_status --output json
+./eight pod | ./pod.py
+./eight nights | ./week.py
+./eight alarms | ./alarm.py 2027-04-12T09:00-04:00 --lead 80
 ```
 
-Check the requested permissions before accepting. Eight Sleep offers one decision for the whole request. If the client asks for more than you want, deny it and narrow the request in your client if supported. Local tools share a Connected apps entry. Revoking it disconnects all of them.
-
-After connecting, ask the client to list the tools exposed by eight-official. For a first read, ask for the account timezone from `get_device_status` with device access, or the number of days returned for last week by `get_sleep_days` with sleep access. Stop if a tool is missing. Use the client's discovered schema for arguments.
-
-## What the official server exposes
-
-| Scope | Tools | Use |
+| Command | Source | Fields consumed |
 | --- | --- | --- |
-| `read_sleep` | `get_sleep_days`, `get_sleep_sessions`, `get_sleep_session` | Daily summaries, naps, stage details and overnight measurements |
-| `read_device` | `get_device_status`, `get_temperature_settings`, `list_alarms` | Account timezone, connectivity, away mode, levels and upcoming rings |
-| `write_device` | `create_alarm`, `update_alarm`, `delete_alarm` | Manage alarms, including skipping the next occurrence |
-| `write_device` | `set_pod_power`, `set_temperature`, `update_temperature_schedule` | Control your side or edit its recurring schedule |
+| `./eight nights` | `get_sleep_days` | Wake date and minutes asleep from each day. Pass a JSON argument object as the next shell argument if needed. |
+| `./eight alarms` | `list_alarms` | Next ring with timezone offset, enabled and skipped flags |
+| `./eight wake` | Alarms and `get_device_status` | Alarm array and away mode |
+| `./eight pod` | Device status and `get_temperature_settings` | Away, online, side power and integer level from −10 to +10 |
+| `./eight bedtime` | Device status plus stdin | Adds away mode to your local task and sensor data |
 
-Alarms and recurring schedule edits require membership. Away mode blocks writes. Alarm edits can queue while offline. Power and temperature require an online Pod and, on newer models, a connected cover. The side must already be on for a temperature change. Levels range from −10 to +10 and a manual adjustment lasts through the current schedule segment. Never pass Fahrenheit or a legacy device level directly.
+For example, if your daily rows contain `seconds_asleep`, change the nights projection to `{date, minutes: (.seconds_asleep / 60)}`. Check units against the app. The official tools do not supply live occupancy.
 
-Eight Sleep instructs clients to check before each change. Read back the setting after a write and retain its undo instructions. Ask again before undoing. If a request times out, check state before retrying. The documented limits include 10 attempted changes per five minutes and 50 per day.
+## Schedule a command
 
-## Porting a local routine
+A sample crontab entry for a morning cue on Linux follows. Replace the checkout path and ensure the cron user has MCPorter, Node, jq and the player on PATH. The command reads the alarm ahead of time and needs access to your audio session.
 
-- Replace a history lookup with daily summaries or individual sessions. Check units, dates and naps before comparing results.
-- Cache the next expected ring **before** it happens. Once it passes, the next ring can move to tomorrow. An expected time alone cannot establish that an alarm rang.
-- The published tools provide no live occupancy or current sleep-state feed. A powered side, recent device contact or yesterday's sleep session cannot establish that someone is in bed.
-- The connector cannot snooze or stop a ringing alarm or toggle away mode. It documents no automatic timed temperature reset. Keep those assumptions out of scheduled workflows.
+```cron
+* 5-10 * * * cd "$HOME/eight-sleep-cookbook" && ./eight wake | ./wake.py --state "$HOME/.local/state/wake" --run mpv --playlist="$HOME/morning.m3u"
+```
+
+If login expires, run `mcporter auth eight-official` interactively again. Scheduled reads use cached authorization and cannot open a browser.
