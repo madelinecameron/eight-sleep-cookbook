@@ -1,0 +1,8 @@
+{
+  "away": false, "awake": true, "occupied": true,
+  "observed": "2026-04-12T22:15:00-04:00",
+  "tasks": [
+    {"title":"Lock the door","minutes":1,"done":true},
+    {"title":"Charge your headphones","minutes":1,"done":false}
+  ]
+}
