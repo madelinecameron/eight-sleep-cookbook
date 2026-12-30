@@ -50,9 +50,3 @@ Eight Sleep instructs clients to check before each change. Read back the setting
 - Cache the next expected ring **before** it happens. Once it passes, the next ring can move to tomorrow. An expected time alone cannot establish that an alarm rang.
 - The published tools provide no live occupancy or current sleep-state feed. A powered side, recent device contact or yesterday's sleep session cannot establish that someone is in bed.
 - The connector cannot snooze or stop a ringing alarm or toggle away mode. It documents no automatic timed temperature reset. Keep those assumptions out of scheduled workflows.
-
-## Verification
-
-On 2026-12-30 the [resource metadata](https://public-api.8slp.net/.well-known/oauth-protected-resource/mcp) advertised the three scopes above. The [authorization server](https://auth-api.8slp.net/.well-known/oauth-authorization-server) advertised authorization code, refresh tokens and S256 PKCE. An unauthenticated MCP initialize returned HTTP 401 with a Bearer challenge pointing at that metadata.
-
-The tool inventory and limits come from [Eight Sleep's developer section](https://public-api.8slp.net/connectors). Client command syntax was checked locally. Authenticated tool discovery, account responses and device writes remain untested.
