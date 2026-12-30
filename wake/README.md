@@ -12,7 +12,7 @@ Run `python3 -m wake.wake` from the repository root. The [example](wake.json) ch
 
 The script checks the alarm schedule and away mode. A scheduled time can’t tell you whether the alarm actually rang. Run the job before the alarm so it can notice a skipped morning and remember the time if the next ring rolls over to tomorrow.
 
-Eight Sleep doesn’t report live occupancy here. By default the script uses the alarm and away mode alone. If you have a sensor, pass `--occupied yes` or `--occupied no` for whether someone was in bed in the hour before the alarm. Pass `--occupied unknown` to wait for a reading.
+By default the script uses the alarm and away mode. I also [check my Pod](../connector/#was-i-in-bed-before-the-alarm) to see whether I was in bed during the hour before the alarm. If you have that information, pass `--occupied yes` to proceed, `--occupied no` to skip the morning or `--occupied unknown` to wait for a reading.
 
 ## Play videos on a Roku
 

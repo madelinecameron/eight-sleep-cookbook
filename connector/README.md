@@ -20,6 +20,8 @@ Run `python3 -m week.week --live` from the repository root. Compare the average 
 
 The scripts have been tested with sample responses. The exact fields returned after account sign-in still need confirmation. If a read fails, run `mcporter list eight-official --schema` to see the available tools. [eight_sleep.py](eight_sleep.py) handles dates, durations and alarm fields in one place. Keep personal results out of public issues.
 
-## Optional home signals
+## Was I in bed before the alarm?
 
-You might want the TV to stay off if you never went to bed. A service you trust can read sources you allow, such as a bed sensor, and answer a single yes/no question. The [wake routine](../wake/) can use that answer without seeing the underlying sensor data. No particular service is required.
+I use my Eight Sleep Pod to keep the TV from starting in an empty room. A small service checks recent heart-rate readings from my side of the Pod to estimate whether I was in bed at any point in the hour before my alarm. The [wake routine](../wake/) gets a yes, a no or an unknown if there isn’t enough information.
+
+The [official connector](https://public-api.8slp.net/connectors) gives you sleep summaries and sessions, but it doesn’t expose live bed occupancy. My setup uses a separate connection to the same Pod. You can skip this check and use the alarm schedule and away mode alone.
