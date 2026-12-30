@@ -178,14 +178,51 @@ class OtherTests(unittest.TestCase):
         self.assertEqual(summary, {"sleep_h": 7.5, "bedtime_min": 1440})
 
     def test_bedtime(self):
-        tasks = sample("bedtime/bedtime.json")["open_tasks"]
+        tasks = sample("bedtime/bedtime.json")
         night = bedtime.night_of(datetime(2026, 4, 13, 0, 12))
         self.assertEqual(night, date(2026, 4, 12))
-        self.assertIsNone(bedtime.reminder(tasks, night, None))
         self.assertEqual(
-            bedtime.reminder(tasks, night, True), "Bedtime: Evening routine"
+            bedtime.reminder(tasks, night), "Still to do: Pack tomorrow's lunch"
         )
-        self.assertIsNone(bedtime.night_of(datetime(2026, 4, 13, 20, 59)))
+        for title in ("Lock the door", "Unknown"):
+            self.assertIsNone(bedtime.reminder(tasks, night, title))
+        self.assertIsNone(bedtime.reminder([], night))
+        self.assertEqual(bedtime.night_of(datetime(2026, 4, 13, 12)), date(2026, 4, 13))
+
+    def test_specific_task(self):
+        tasks = [{"content": "Other"}, {"content": "Pack", "due": "2026-04-13"}]
+        self.assertIsNone(bedtime.reminder(tasks, date(2026, 4, 12), "Pack"))
+        self.assertEqual(
+            bedtime.reminder(tasks, date(2026, 4, 13), "Pack"), "Still to do: Pack"
+        )
+
+    def test_bedtime_delivery(self):
+        with TemporaryDirectory() as tmp:
+            cmd = [
+                sys.executable,
+                "-m",
+                "bedtime.bedtime",
+                "--live",
+                "--task",
+                "Pack",
+                "--state",
+                str(Path(tmp) / "state.json"),
+                "--send",
+                sys.executable,
+                "-c",
+                "import sys; print(sys.argv[1])",
+            ]
+            for done, expected in [
+                (True, ""),
+                (False, "Still to do: Pack"),
+                (False, ""),
+            ]:
+                result = subprocess.check_output(
+                    cmd,
+                    text=True,
+                    input=json.dumps([{"content": "Pack", "done": done}]),
+                )
+                self.assertEqual(result.strip(), expected)
 
     def test_meal(self):
         meals = sample("meal/meals.json")
