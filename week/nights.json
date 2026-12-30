@@ -1,10 +1,4 @@
-[
-  {"date":"2026-04-05","minutes":460,"tasks":3},
-  {"date":"2026-04-06","minutes":440,"tasks":4},
-  {"date":"2026-04-07","minutes":480,"tasks":5},
-  {"date":"2026-04-08","minutes":435,"tasks":0},
-  {"date":"2026-04-09","minutes":450,"tasks":4},
-  {"date":"2026-04-10","minutes":421,"tasks":3},
-  {"date":"2026-04-11","minutes":380,"tasks":2},
-  {"date":"2026-04-12","minutes":360,"tasks":1}
-]
+{"nights":[
+  {"night":"2026-04-11","time_slept_s":28800,"bedtime":"2026-04-11T00:10:00+00:00"},
+  {"night":"2026-04-12","time_slept_s":25200,"bedtime":"2026-04-11T23:50:00+00:00"}
+]}

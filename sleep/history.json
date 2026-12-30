@@ -1,0 +1,6 @@
+{"nights":[
+  {"date":"2026-04-12","presence_start":"2026-04-11T23:50:00+00:00",
+   "presence_end":"2026-04-12T07:10:00+00:00","time_slept_s":25200,
+   "avg_hrv":46,"avg_heart_rate":58,"sleep_score":82,"processing":false,
+   "stage_minutes":{"light":240,"deep":75,"rem":105,"awake":20}}
+]}

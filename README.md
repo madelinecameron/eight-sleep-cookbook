@@ -1,28 +1,22 @@
 # Eight Sleep Cookbook
 
-Pick a folder and copy it. Each recipe has a Python script and a README with everything you need to run it. Six include fictional inputs you can use offline. Backup reads directly from an authenticated account.
+These are the Eight Sleep parts of my daily routines. The wake-up scripts talk to my custom Pod server. The other scripts use the sleep records or presence decisions that my services derive from it.
 
-| Folder | What it does | What you supply for daily use |
+Run any example from the repository root with Python 3.10+. The default commands use fictional data and make no network calls.
+
+| When I run it | What I use it for | Try it |
 | --- | --- | --- |
-| [wake](wake/) | Run a command seven minutes after an alarm | Scheduler, alarm feed and a command |
-| [playlist](playlist/) | Build an M3U playlist based on recent sleep | Media library and sleep history |
-| [alarm](alarm/) | Work backward from a meeting to create a calendar reminder | Meeting time and upcoming alarms |
-| [bedtime](bedtime/) | Send one unfinished task as you settle in | Occupancy, awake status and a task list |
-| [pod](pod/) | Check whether the bed is ready | Device and temperature settings |
-| [week](week/) | Compare two weeks of sleep and optional task counts | Nightly sleep totals |
-| [backup](backup/) | Save daily snapshots to disk | MCPorter and a private destination |
+| 10 pm | [Choose tomorrow's videos](playlist/) using the past week of sleep and recent mornings | `python3 -m playlist.playlist` |
+| Every minute from 5 to 10 am | [Start the bedroom TV](wake/) after my alarm and stop intervening when I take over | `python3 -m wake.wake` |
+| Nightly and daily | [Refresh sleep records](sleep/) and extract daily metrics | `python3 -m sleep.sleep` |
+| Sunday at 6 pm | [Calculate average sleep and bedtime](week/) for my weekly review | `python3 -m week.week` |
+| Every five minutes overnight | [Remind me about an open evening task](bedtime/) when I get into bed | `python3 -m bedtime.bedtime` |
+| Weekdays at 10:15 am | [Show a meal suggestion](meal/) only when I’m home | `python3 -m meal.meal` |
 
-## Try one offline
+## Take a routine
 
-With Python 3.10 or later, run this from the checkout. No Python packages are required.
+Copy the recipe folder and [connector](connector/) together. The playlist also uses [wake](wake/) for the video catalog and playback history. Run the commands from their common parent. Each README describes the inputs you need to replace and the parts that stay in my private setup.
 
-```sh
-cd week
-./week.py < nights.json
-```
+**These scripts use my own MCP contracts.** The [official Eight Sleep connector](https://public-api.8slp.net/connectors) has different tools and authentication. Connecting it alone will not supply live occupancy, my sleep database or timed cooling.
 
-## Use your own data
-
-The scripts accept the same JSON you see in each folder. For live reads, follow [connector setup](connector/) and keep that folder beside your recipe. If you already have a data source, pipe its output directly into the script. Backup uses MCPorter directly.
-
-Run `python3 -m unittest` from the repository root for the offline test suite.
+Run `python3 -m unittest` for the offline tests.

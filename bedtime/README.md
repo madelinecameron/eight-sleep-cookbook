@@ -1,28 +1,19 @@
-# Send one bedtime reminder
+# Remind me when I get into bed
 
-[bedtime.py](bedtime.py) chooses the first unfinished task that takes two minutes or less. It runs between 8 pm and 3 am local time and treats both sides of midnight as one evening.
+I use this for an evening medication reminder. It checks whether the recurring task is still open when I get into bed. After midnight, tomorrow evening's task can already appear, so the check uses the date the evening began.
 
-## What you need
+## Try it
 
-Python 3.10+, a writable state directory and a [JSON snapshot](bedtime.json). For live use you need a task list and your own source of occupancy and awake status. The [connector](../connector/) can add away mode. Eight Sleep does not provide live occupancy through the official MCP.
+Copy `bedtime/` and [connector/](../connector/). Run `python3 -m bedtime.bedtime` from their common parent. The [example](bedtime.json) runs just after midnight. It skips the next evening's task and prints `Bedtime: Evening routine`.
 
-## Try it here
+## Use your own task
 
-```sh
-state=$(mktemp -d)
-./bedtime.py --state "$state" --now 2026-04-12T22:16-04:00 < bedtime.json
-./bedtime.py --state "$state" --now 2026-04-12T22:17-04:00 < bedtime.json
-```
-
-The first run prints `Charge your headphones`. The second stays silent. Use separate state directories for testing and daily use.
-
-## Send a desktop notification
-
-Have your sensor integration refresh `$HOME/bedtime.json` using the sample fields. Include the UTC offset in `observed`. Run this on updates from a Linux desktop session with `notify-send` installed.
+Set `SIGNALS_URL` and supply a JSON array of open tasks on stdin. My private task client filters to the evening routine first. Supply only those tasks, with `content` and a `due` date in YYYY-MM-DD format. The script selects the first task due that evening or earlier.
 
 ```sh
-../connector/eight bedtime < "$HOME/bedtime.json" |
-  ./bedtime.py --state "$HOME/.local/state/bedtime" --run notify-send --
+python3 -m bedtime.bedtime --live < open-evening-tasks.json
 ```
 
-The script requires `away` to be false, `occupied` and `awake` to be true, and a reading no older than three minutes. It appends the task title as one argument to your command. A failed notification still consumes the evening's attempt. Without `--run` it prints the task instead.
+I poll every five minutes from 21:02 through 02:57. An empty bed or unknown occupancy produces no reminder. A night begins at 9 pm and retains its date until noon.
+
+For actual delivery, append `--send` followed by your notification command. It receives the message as its last argument. A successful command records the night once in `~/.local/state/sleep-cookbook/bedtime.json`. The private phone button and task completion handler are omitted.

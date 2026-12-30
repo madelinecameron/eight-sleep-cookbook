@@ -1,25 +1,13 @@
-# Compare two weeks of sleep
+# Weekly sleep and bedtime
 
-[week.py](week.py) compares consecutive seven-day windows. It shows how many nights are available, median minutes asleep and how many minutes fell short of your target. Longer nights do not offset shorter ones.
+This is the sleep section of my Sunday evening review. It averages hours slept and local bedtime across the available nights. Bedtimes after midnight count toward the preceding evening, so 23:50 and 00:10 average to midnight.
 
-## What you need
+## Try it
 
-Python 3.10+ and a JSON array like [nights.json](nights.json). Each row needs a unique wake date and minutes asleep. Add `tasks` if you also track completed tasks by day. The script counts zero tasks and skips missing counts.
+Copy `week/` and [connector/](../connector/). From their common parent run `TZ=UTC python3 -m week.week`. The [sample](nights.json) produces `{"sleep_h": 7.5, "bedtime": "12:00am"}`.
 
-## Try it here
+## Use your data
 
-```sh
-./week.py --target 420 < nights.json
-```
+Set `DOCTOR_MCP_URL` and `TZ`, then run `python3 -m week.week --live`. I run this on Sundays at 6 pm. It requests records since the date seven days ago and includes both boundary dates. Duration and bedtime are averaged independently when one is missing.
 
-The sample has one night in the first week and seven in the second. The second week's median is 435 minutes, down 25 minutes. The report also compares average task counts on days below and at or above the target.
-
-## Use your own dates
-
-The window ends on the latest wake date by default. Use `--end YYYY-MM-DD` to select another day. Missing nights stay missing. The default target is 420 minutes.
-
-```sh
-../connector/eight nights | ./week.py --target 450
-```
-
-For that command, complete [connector setup](../connector/) and request enough days to cover both weeks. The connector supplies sleep only. To include task counts, join your own records by wake date before passing them to the script.
+The service reads the [nightly records](../sleep/). The script omits unrelated sections of my weekly review.

@@ -1,32 +1,26 @@
-# Run a command after your alarm
+# The seven-minute wake-up
 
-[wake.py](wake.py) remembers the next alarm, waits seven minutes after its scheduled time and launches a command once that morning. It works even when the alarm list rolls forward to tomorrow.
+I use the scheduled alarm as the clock. My Pod can switch off at the alarm and presence can lag after I get up, so I check the hour **before** the alarm. After playback starts, the TV tells the routine when to leave me alone.
+
+## Try the decision locally
+
+From the checkout root, run `python3 -m wake.wake`. The [example](wake.json) has a 7 am alarm, a positive pre-alarm occupancy reading and a known home state. At 7:07 it returns `[["fire", "alarm"]]`. Set `in_bed_before_alarm` to `null` to see it wait.
 
 ## What you need
 
-- Python 3.10+ and a writable directory to share state between runs.
-- For daily use, a scheduler, fresh [alarm and away data](wake.json) and a command to launch. The [connector](../connector/) can supply both readings with alarm membership.
-- For the playback example, install mpv and create a [playlist](../playlist/) or substitute your own command.
+Copy `wake/` and [connector/](../connector/). Configure `EIGHT_SLEEP_MCP_URL`, `ROKU_MCP_URL`, `SIGNALS_URL` and your timezone. Set `WAKE_VIDEOS` to an absolute path to your own [catalog](videos.json) with real YouTube IDs. The included IDs are fictional. Set `WAKE_DEVICE` to your Roku name, `WAKE_SIDE` to your Pod side and `WAKE_VOLUME` to a suitable volume.
 
-## Try it here
+- `python3 -m wake.wake --live` previews the current decision without saving state or controlling anything.
+- `python3 -m wake.wake --live --apply` can replace what's playing on the TV and saves state. I run the job every minute from 05:00 through 09:59 local time.
+- Adding `--cool` also enables a real Pod write. After 12 uninterrupted minutes the routine requests 55°F for 20 minutes by default. Check `WAKE_COLD_F` and `WAKE_COLD_MIN` before enabling it. This requires a custom server that supports timed writes.
 
-```sh
-state=$(mktemp -d)
-./wake.py --state "$state" --now 2026-04-13T06:59-04:00 < wake.json
-./wake.py --state "$state" --now 2026-04-13T07:07-04:00 < wake.json
-./wake.py --state "$state" --now 2026-04-13T07:08-04:00 < wake.json
-```
+## What happens each morning
 
-Expect `arm`, `dry run` and `already attempted`. Dry runs consume the attempt in that state directory. Keep it separate from live state.
+1. Use the earliest enabled alarm for the local day. A dismissal observed before the ring skips that morning. Away mode, a paused routine or an empty bed can also cancel it.
+2. Wait until at least 05:30 and seven minutes after the alarm. Allow up to 30 minutes past the intended start for missing signals. Stop trying by 10 am.
+3. Start the first eligible video from [last night's pick](../playlist/). Fall back to a random unblocked video, preferring an opener of at least three minutes and avoiding the previous seven days when possible.
+4. When a video ends, play another during the 30-minute window. A pause, app change, different video or power-off stops follow-ups. Three consecutive missing TV responses also stop them.
 
-## Schedule it
+State lives in `~/.local/state/sleep-cookbook/`. The watcher reads `wake-pick.json` and writes `wake-watch.json`. Optional `wake-blocked.json` takes `{"blocked":["video-id"]}` and `wake-pause.json` takes `{"until":"YYYY-MM-DD"}` for the first active day.
 
-Run once per minute during your morning window. Change the checkout path in this crontab entry. The scheduler needs access to the audio session and all executables on PATH.
-
-```cron
-* 5-10 * * * cd "$HOME/eight-sleep-cookbook/wake" && ../connector/eight wake | ./wake.py --state "$HOME/.local/state/wake" --run mpv --playlist="$HOME/morning.m3u"
-```
-
-Put `--delay 10` before `--run` for ten minutes. Everything after `--run` belongs to the command. A failed launch consumes the attempt. The player controls when playback stops.
-
-An enabled, unskipped alarm must be seen within three minutes before the scheduled time. The launch window lasts three minutes. Away mode or unknown home status cancels the plan. If you supply `occupied_before` from your own sensor, it must be true. The schedule cannot confirm an actual ring, and a skip between polls can be missed.
+A recorded attempt alone does not prove playback. Check `plays` and the Roku result. The private morning card and alert routing are omitted.
