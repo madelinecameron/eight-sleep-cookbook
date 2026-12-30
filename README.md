@@ -20,9 +20,3 @@ Connect using the [setup guide](connector.md), then paste this into your client.
 > Use Eight Sleep in read-only mode. For my last seven completed nights, show sleep duration by wake date in my account timezone. Flag missing dates and keep naps separate where the data permits. How much did my shortest and longest nights differ? If the daily totals include naps, use sleep sessions to check. Don't change anything.
 
 For a walkthrough without an account, run `python3 wake.py` with Python 3.10 or newer. It simulates a morning using fictional events. Run `python3 -m unittest -v` to check the decisions. Neither command contacts a device.
-
-## Before you automate
-
-Read access to sleep data can expose intimate details. Give each client only the access it needs. Use aggregates when combining sources, keep raw data out of logs and check what your client retains. Ask for approval before every Pod change. An evening plan never grants permission for a morning write.
-
-The recipes describe intended behavior. The [connector notes](connector.md) distinguish verified discovery from calls that require an account.
