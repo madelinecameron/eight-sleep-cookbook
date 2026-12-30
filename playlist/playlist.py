@@ -5,7 +5,7 @@ import re
 import urllib.request
 from datetime import datetime, timedelta
 
-from connector import mcp
+from connector import eight_sleep
 from wake import videos as wake_videos
 from wake import wake as wake_watch
 
@@ -258,16 +258,9 @@ if __name__ == "__main__":
             raise SystemExit(0)
         st = wake_watch.load_state(cfg.state_file)
         try:
-            nights = (
-                mcp.read(
-                    os.environ["EIGHT_SLEEP_MCP_URL"],
-                    "get_sleep_history",
-                    {"days": DAYS, "side": cfg.side},
-                ).get("nights")
-                or []
-            )
-        except mcp.ToolError:
-            nights = None
+            nights = eight_sleep.nights(now.date(), DAYS)
+        except eight_sleep.ToolError as error:
+            p.error(str(error))
     else:
         now = datetime(2026, 4, 12, 22)
         st = {}

@@ -1,26 +1,23 @@
-# The seven-minute wake-up
+# Start the TV after your alarm
 
-I use the scheduled alarm as the clock. My Pod can switch off at the alarm and presence can lag after I get up, so I check the hour **before** the alarm. After playback starts, the TV tells the routine when to leave me alone.
+My alarm wakes me up. A video seven minutes later helps me get out of bed. If I pause it, switch apps or turn off the TV, the script leaves me alone.
 
-## Try the decision locally
+## Try it without a TV
 
-From the checkout root, run `python3 -m wake.wake`. The [example](wake.json) has a 7 am alarm, a positive pre-alarm occupancy reading and a known home state. At 7:07 it returns `[["fire", "alarm"]]`. Set `in_bed_before_alarm` to `null` to see it wait.
+Run `python3 -m wake.wake` from the repository root. The [example](wake.json) checks a 7 am alarm at 7:07. The result `[["fire", "alarm"]]` means it’s time to start the first video. Nothing actually plays.
 
-## What you need
+## Use your alarm
 
-Copy `wake/` and [connector/](../connector/). Configure `EIGHT_SLEEP_MCP_URL`, `ROKU_MCP_URL`, `SIGNALS_URL` and your timezone. Set `WAKE_VIDEOS` to an absolute path to your own [catalog](videos.json) with real YouTube IDs. The included IDs are fictional. Set `WAKE_DEVICE` to your Roku name, `WAKE_SIDE` to your Pod side and `WAKE_VOLUME` to a suitable volume.
+[Connect Eight Sleep](../connector/) and run `python3 -m wake.wake --live` during the morning. This previews the decision. An empty list means there’s nothing to do right now.
 
-- `python3 -m wake.wake --live` previews the current decision without saving state or controlling anything.
-- `python3 -m wake.wake --live --apply` can replace what's playing on the TV and saves state. I run the job every minute from 05:00 through 09:59 local time.
-- Adding `--cool` also enables a real Pod write. After 12 uninterrupted minutes the routine requests 55°F for 20 minutes by default. Check `WAKE_COLD_F` and `WAKE_COLD_MIN` before enabling it. This requires a custom server that supports timed writes.
+The script checks the alarm schedule and away mode. A scheduled time can’t tell you whether the alarm actually rang. Run the job before the alarm so it can notice a skipped morning and remember the time if the next ring rolls over to tomorrow.
 
-## What happens each morning
+Eight Sleep doesn’t report live occupancy here. By default the script uses the alarm and away mode alone. If you have a sensor, pass `--occupied yes` or `--occupied no` for whether someone was in bed in the hour before the alarm. Pass `--occupied unknown` to wait for a reading.
 
-1. Use the earliest enabled alarm for the local day. A dismissal observed before the ring skips that morning. Away mode, a paused routine or an empty bed can also cancel it.
-2. Wait until at least 05:30 and seven minutes after the alarm. Allow up to 30 minutes past the intended start for missing signals. Stop trying by 10 am.
-3. Start the first eligible video from [last night's pick](../playlist/). Fall back to a random unblocked video, preferring an opener of at least three minutes and avoiding the previous seven days when possible.
-4. When a video ends, play another during the 30-minute window. A pause, app change, different video or power-off stops follow-ups. Three consecutive missing TV responses also stop them.
+## Play videos on a Roku
 
-State lives in `~/.local/state/sleep-cookbook/`. The watcher reads `wake-pick.json` and writes `wake-watch.json`. Optional `wake-blocked.json` takes `{"blocked":["video-id"]}` and `wake-pause.json` takes `{"until":"YYYY-MM-DD"}` for the first active day.
+You’ll need your own Roku connection in MCPorter with `roku_status` and `roku_play_youtube`. Set `ROKU_SERVER` to its name (default `roku`), `WAKE_DEVICE` to your TV name and `WAKE_VIDEOS` to your [video list](videos.json) with real YouTube IDs. Set `WAKE_VOLUME` to a comfortable volume. The default is 25.
 
-A recorded attempt alone does not prove playback. Check `plays` and the Roku result. The private morning card and alert routing are omitted.
+Schedule `python3 -m wake.wake --live --apply` every minute from 5 am through 9:59 am local time. This can replace what’s playing on your TV. The script remembers the morning in `~/.local/state/sleep-cookbook/wake-watch.json`.
+
+It follows [last night’s playlist](../playlist/) or picks from your library. For up to 30 minutes it can start another video when one ends. The official connector doesn’t offer my timed cooling setting, so this version leaves the bed temperature alone.

@@ -1,19 +1,28 @@
-# Pick tomorrow's wake-up videos
+# Let last week’s sleep shape tomorrow’s playlist
 
-At 10 pm I use the past week of sleep, recent playback and the next day's context to choose an ordered sequence of videos. The picker writes a dated JSON file that the [wake routine](../wake/) reads the next morning.
+After a few short nights, I’d rather start the day with something calm. On a busy morning, I might want a push to get moving. This script picks from videos you already like and tries to avoid ones you just watched.
 
-## Try the input locally
+I run it at 10 pm. In the morning, the [wake script](../wake/) can play the picks on my TV.
 
-From the checkout root, run `python3 -m playlist.playlist`. It prints the model input using [fictional nights](nights.json) and [fictional videos](../wake/videos.json). No model is called.
+## See what the picker looks at
 
-The picker sorts nights by date and converts sleep duration to hours. With at least four scores it compares the means of the earlier and later halves. A five-point shift counts as improving or worse. The example returns `worse`.
+From the repository root, run `python3 -m playlist.playlist`. You’ll see a few sample nights and [two fictional videos](../wake/videos.json). The sleep scores dip toward the end of the week. That’s the cue to favor a gentler start.
 
-## Use your own setup
+## Use your own videos
 
-Copy `playlist/`, `wake/` and [connector/](../connector/). Set `EIGHT_SLEEP_MCP_URL`, `WAKE_VIDEOS` and the same timezone and state paths as the wake job. Run `python3 -m playlist.playlist --live` to inspect the brief. It includes recent videos, interruptions and the unblocked catalog.
+1. [Connect Eight Sleep](../connector/). Keep the `playlist/`, `wake/` and `connector/` folders together.
+2. Copy [videos.json](../wake/videos.json). Replace the examples with videos you like. For a YouTube link, use the part after `v=` as the ID.
+3. Point the script at your list and preview what it would share.
 
-My private mood, task and calendar clients are omitted. Supply their results with `--context PATH`. The optional JSON keys are `happiness`, `tasks`, `calendar_yesterday`, `calendar_today` and `calendar_tomorrow`. Missing sources are left out.
+```sh
+export WAKE_VIDEOS="$HOME/videos.json"
+python3 -m playlist.playlist --live
+```
 
-To request a pick, set `LITELLM_URL` to your gateway base URL, configure `LITELLM_API_KEY` and `LITELLM_MODEL`, then run `python3 -m playlist.playlist --live --pick`. This sends the brief, including sleep and any supplied personal context, to that model and can incur charges.
+## Make the picks
 
-The model chooses from your catalog. Unknown, blocked and duplicate IDs are discarded. The result goes to `~/.local/state/sleep-cookbook/wake-pick.json`. A paused morning suppresses the pick.
+The preview stops before calling a model. To choose the videos, set `LITELLM_URL`, `LITELLM_API_KEY` and `LITELLM_MODEL` for your own model service. Then run `python3 -m playlist.playlist --live --pick`.
+
+This sends your sleep summary, recent plays and video list to that service. It may cost money. The result is a short note and a playlist for tomorrow, saved in `~/.local/state/sleep-cookbook/wake-pick.json`. Nothing plays tonight.
+
+Want the picker to know about a big day ahead? Add `--context tomorrow.json` to both commands. A file containing `{"calendar_tomorrow":["Early presentation"]}` is enough. Only include details you’re comfortable sharing.
